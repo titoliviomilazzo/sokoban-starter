@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>오목 코드 대결</title>
+<style>
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; padding: 20px 16px; background: #0f1117; color: #f1f5f9; font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; display: grid; grid-template-columns: 320px 1fr; gap: 24px; }
+  h1 { grid-column: 1 / -1; font-size: 22px; margin: 0; }
+  fieldset { border: 1px solid #334155; border-radius: 10px; margin: 0 0 12px; padding: 10px 14px 14px; }
+  .a { color: #f0a079; } .b { color: #7fb2ff; } .muted { color: #a3aebf; font-size: 14px; }
+  label { display: block; font-size: 14px; margin-top: 8px; }
+  select, button { width: 100%; font: inherit; min-height: 44px; padding: 6px 12px; color: #f1f5f9; background: #262a34; border: 1px solid #475569; border-radius: 8px; }
+  button { cursor: pointer; margin-top: 10px; } button.main { background: #2563eb; border-color: #2563eb; font-weight: 700; }
+  :disabled { opacity: .45; cursor: default; }
+  :focus-visible { outline: 3px solid #fbbf24; outline-offset: 2px; }
+  .check { display: flex; gap: 8px; align-items: center; } .check input { width: 20px; height: 20px; }
+  .score { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; text-align: center; align-items: center; margin-bottom: 10px; }
+  .score strong { display: block; font-size: 36px; line-height: 1.1; }
+  svg { display: block; width: 100%; max-width: 600px; margin: 10px auto; background: #d8a262; border-radius: 8px; }
+  #message { min-height: 24px; overflow-wrap: anywhere; } #message.error { color: #fca5a5; }
+  @media (max-width: 760px) { main { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<main>
+  <h1>오목 코드 대결</h1>
+  <form id="form">
+    <fieldset><legend class="a">선수 A</legend>
+      <label>모델 <select id="a-model"></select></label>
+      <label>노력 <select id="a-effort"></select></label>
+      <div class="muted" id="a-note"></div>
+    </fieldset>
+    <fieldset><legend class="b">선수 B</legend>
+      <label>모델 <select id="b-model"></select></label>
+      <label>노력 <select id="b-effort"></select></label>
+      <div class="muted" id="b-note"></div>
+    </fieldset>
+    <label>판 수 <select id="openings"><option value="1">2판</option><option value="3">6판</option><option value="5">10판</option><option value="10">20판</option></select></label>
+    <label class="check"><input type="checkbox" id="regenerate"> 저장된 코드가 있어도 새로 작성</label>
+    <button class="main" id="start">대결 시작</button>
+    <button type="button" id="stop" disabled>중단</button>
+  </form>
+  <section>
+    <div class="score">
+      <div class="a"><span id="a-label">선수 A</span><strong id="a-wins">0</strong><span class="muted" id="a-status"></span></div>
+      <div class="muted" id="count"></div>
+      <div class="b"><span id="b-label">선수 B</span><strong id="b-wins">0</strong><span class="muted" id="b-status"></span></div>
+    </div>
+    <div id="message" role="status"></div>
+    <select id="view" aria-label="볼 대국"></select>
+    <div class="muted" id="players"></div>
+    <svg id="board" viewBox="0 0 440 440" role="img" aria-label="오목판"></svg>
+    <div class="muted" id="detail"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id), N = 11, pos = i => 20 + i * 40;
+let models = [], run = 0, games = [], state = {}, sending = false;
+
+async function api(path, body) {
+  const r = await fetch(path, body && { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  return data;
+}
+const label = k => k ? state.sides[k].label : "무승부";
+function show(text, error) { $("message").textContent = text; $("message").className = error ? "error" : ""; }
+
+function note(k) {
+  const m = models.find(x => x.id === $(k + "-model").value), e = $(k + "-effort").value;
+  $(k + "-note").textContent = !m.efforts.length ? "바로 대국할 수 있습니다."
+    : m.ready.includes(e) && !$("regenerate").checked ? "저장된 코드로 바로 대국합니다." : "코드를 새로 작성합니다. 몇 분 걸리고 사용량이 듭니다.";
+}
+function efforts(k) {
+  const m = models.find(x => x.id === $(k + "-model").value), sel = $(k + "-effort"), old = sel.value;
+  sel.replaceChildren(...(m.efforts.length ? m.efforts : ["-"]).map(e => new Option(e, e)));
+  sel.disabled = !m.efforts.length;
+  if (m.efforts.length) sel.value = m.efforts.includes(old) ? old : "medium";
+  note(k);
+}
+async function loadModels() { models = await api("/options"); }
+
+function board(g) {
+  const moves = g ? g.moves : [], l = g && g.win_line || [];
+  let s = "";
+  for (let i = 0; i < N; i++) s += `<path d="M20 ${pos(i)}H420M${pos(i)} 20V420" stroke="#4a3319"/>`;
+  moves.forEach((m, i) => {
+    const black = m.stone === 1, last = i === moves.length - 1;
+    s += `<circle cx="${pos(m.c)}" cy="${pos(m.r)}" r="17" fill="${black ? "#1b1f27" : "#f8fafc"}" stroke="${last ? "#dc2626" : "#4a3319"}" stroke-width="${last ? 3 : 1}"/>` +
+      `<text x="${pos(m.c)}" y="${pos(m.r) + 4}" text-anchor="middle" font-size="12" fill="${black ? "#f8fafc" : "#1b1f27"}">${i + 1}</text>`;
+  });
+  if (l.length) s += `<line x1="${pos(l[0][1])}" y1="${pos(l[0][0])}" x2="${pos(l[4][1])}" y2="${pos(l[4][0])}" stroke="#dc2626" stroke-width="5" stroke-linecap="round"/>`;
+  $("board").innerHTML = s;
+  $("players").textContent = g ? `● 흑 ${label(g.black)}  /  ○ 백 ${label(g.white)}` : "";
+  const m = moves[moves.length - 1];
+  $("detail").textContent = !m ? "" : `${moves.length}수` + ("winner" in g ? ` · ${g.winner ? label(g.winner) + " 승 (" + g.reason + ")" : "무승부"}` : m.opening ? " · 시작 배치" : ` · ${m.seconds}초`);
+}
+function views() {
+  const old = $("view").value || "live";
+  $("view").replaceChildren(new Option("실시간", "live"), ...games.map((g, i) => new Option(`${i + 1}국: ${g.winner ? label(g.winner) + " 승" : "무승부"}`, i)));
+  $("view").value = old === "live" || games[old] ? old : "live";
+}
+function render() {
+  for (const k of ["a", "b"]) {
+    const side = state.sides[k];
+    $(k + "-label").textContent = side ? side.label : k === "a" ? "선수 A" : "선수 B";
+    $(k + "-status").textContent = side ? side.status + (side.elapsed != null ? ` ${side.elapsed}초` : "") : "";
+    $(k + "-wins").textContent = games.filter(g => g.winner === k).length;
+  }
+  $("count").textContent = state.total ? `${games.length} / ${state.total}판` : "";
+  $("start").disabled = state.running || sending;
+  $("stop").disabled = !state.running;
+  const v = $("view").value;
+  board(v === "live" ? state.current || games[games.length - 1] : games[v]);
+}
+let lastMessage;
+async function poll() {
+  try {
+    const next = await api(`/state?${run},${games.length}`);
+    const fresh = next.run !== run, ended = state.running && !next.running;
+    if (fresh) { games = []; run = next.run; $("view").value = "live"; }
+    state = next;
+    if (next.games.length || fresh) { games = games.slice(0, next.offset).concat(next.games); views(); }
+    if (next.message !== lastMessage) show(lastMessage = next.message, next.phase === "error");
+    if (ended) { await loadModels(); note("a"); note("b"); }
+    render();
+  } catch (e) { lastMessage = null; show("앱 서버에 연결할 수 없습니다. python app.py가 실행 중인지 확인하세요.", true); }
+  setTimeout(poll, 400);
+}
+$("form").onsubmit = async e => {
+  e.preventDefault(); sending = true; $("start").disabled = true;
+  const pick = k => ({ model: $(k + "-model").value, effort: $(k + "-effort").value });
+  try { await api("/start", { a: pick("a"), b: pick("b"), openings: +$("openings").value, regenerate: $("regenerate").checked }); }
+  catch (err) { show(err.message, true); }
+  sending = false;
+};
+$("stop").onclick = () => api("/stop", {}).then(() => show("중단하는 중입니다. 작성 중인 응답은 끝날 때까지 기다립니다."), e => show(e.message, true));
+$("view").onchange = render;
+$("regenerate").onchange = () => { note("a"); note("b"); };
+(async () => {
+  await loadModels();
+  for (const k of ["a", "b"]) {
+    $(k + "-model").append(...models.map(m => new Option(m.label, m.id)));
+    $(k + "-model").value = k === "a" ? "saved-claude" : "saved-gemini";
+    $(k + "-model").onchange = () => efforts(k); $(k + "-effort").onchange = () => note(k); efforts(k);
+  }
+  views(); poll();
+})().catch(e => show("앱 서버에 연결할 수 없습니다.", true));
+</script>
+</body>
+</html>

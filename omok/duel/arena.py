@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import queue
 import random
 import subprocess
@@ -39,12 +40,18 @@ class Forfeit(Exception):
     pass
 
 
+class Stopped(Exception):
+    pass
+
+
 class Player:
     def __init__(self, path: Path, cwd: str):
         self.process = subprocess.Popen(
             [sys.executable, "-I", str(HERE / "worker.py"), str(path)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-            text=True, cwd=cwd, env={},
+            text=True, cwd=cwd,
+            # 키 같은 환경 변수를 넘기지 않는다. SYSTEMROOT는 Windows에서 Python 실행에 필요하다.
+            env={k: v for k, v in os.environ.items() if k.upper() == "SYSTEMROOT"},
         )
         self.replies: queue.Queue = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
@@ -94,12 +101,17 @@ def make_openings(count: int, seed: int) -> list[list[tuple[int, int]]]:
     return random.Random(seed).sample(pairs, count)
 
 
-def play_game(black: str, white: str, opening: list[tuple[int, int]]) -> dict:
+def play_game(black: str, white: str, opening: list[tuple[int, int]],
+              entries: dict = ENTRIES, on_move=None) -> dict:
+    """한 판을 둡니다. on_move(moves)는 착수마다 호출되며 Stopped를 던져 중단할 수 있습니다."""
     board = bots.create_board()
     moves = []
     for stone, (r, c) in zip((bots.BLACK, bots.WHITE), opening):
         board[r][c] = stone
         moves.append({"r": r, "c": c, "stone": stone, "seconds": 0, "opening": True})
+
+    if on_move:
+        on_move(moves)
 
     names = {bots.BLACK: black, bots.WHITE: white}
     result = {"black": black, "white": white, "moves": moves, "winner": None, "reason": "무승부", "win_line": []}
@@ -108,7 +120,7 @@ def play_game(black: str, white: str, opening: list[tuple[int, int]]) -> dict:
     with tempfile.TemporaryDirectory() as cwd:
         try:
             for stone in names:
-                players[stone] = Player(ENTRIES[names[stone]][1], cwd)
+                players[stone] = Player(entries[names[stone]][1], cwd)
                 players[stone].wait_ready()
             stone = bots.BLACK
             while not bots.is_full(board):
@@ -117,22 +129,24 @@ def play_game(black: str, white: str, opening: list[tuple[int, int]]) -> dict:
                 seconds = round(time.perf_counter() - started, 3)
                 board[r][c] = stone
                 moves.append({"r": r, "c": c, "stone": stone, "seconds": seconds})
+                if on_move:
+                    on_move(moves)
                 winner, line = bots.check_winner(board)
                 if winner:
                     result.update(winner=names[winner], reason="5목", win_line=line)
                     break
                 stone = 3 - stone
         except Forfeit as exc:
-            result.update(winner=names[3 - stone], reason=f"{ENTRIES[names[stone]][0]} 실격: {exc}")
+            result.update(winner=names[3 - stone], reason=f"{entries[names[stone]][0]} 실격: {exc}")
         finally:
             for player in players.values():
                 player.close()
     return result
 
 
-def summarize(games: list[dict]) -> dict:
+def summarize(games: list[dict], entries: dict = ENTRIES) -> dict:
     summary = {}
-    for key, (label, _) in ENTRIES.items():
+    for key, (label, _) in entries.items():
         times = [m["seconds"] for g in games for m in g["moves"]
                  if not m.get("opening") and g["black" if m["stone"] == bots.BLACK else "white"] == key]
         summary[key] = {

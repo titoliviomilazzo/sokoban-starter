@@ -2,10 +2,23 @@
 
 두 모델이 같은 문제지(`prompt.md`)를 받아 오목 AI를 한 번씩 작성하고, 그 코드끼리 대국합니다.
 
-## 실행
+## 실시간으로 보기
 
 ```bash
 cd omok/duel
+python app.py
+```
+
+브라우저에서 두 선수의 모델과 노력을 고르고 "대결 시작"을 누르면 코드 작성부터 착수까지 실시간으로 보입니다.
+
+- 처음에는 첫 대결 코드가 선택되어 있어 준비 없이 바로 볼 수 있습니다.
+- Claude 모델은 로그인된 Claude Code CLI가, Gemini 모델은 `GEMINI_API_KEY` 환경 변수가 필요합니다.
+- 새 조합은 코드를 작성하는 데 몇 분 걸리고 사용량이 듭니다. 작성한 코드는 `entries/generated/`에 저장해 다시 씁니다.
+- 앱은 이 PC에서만 접속됩니다.
+
+## 첫 대결 다시 돌리기
+
+```bash
 python arena.py
 ```
 
@@ -16,8 +29,9 @@ python arena.py
 ## 파일
 
 - `prompt.md`: 문제지
-- `entries/`: 제출 코드와 Gemini 응답 원문·메타데이터
-- `generate_gemini.py`: Gemini 제출본 생성 (`GEMINI_API_KEY` 필요)
+- `app.py`, `app.html`: 모델·노력 선택과 실시간 대국
+- `generate.py`: 모델에게 코드를 작성시킴 (`python generate.py 모델 노력`)
+- `entries/`: 첫 대결 제출 코드와 Gemini 응답 원문·메타데이터
 - `arena.py`, `worker.py`, `check.py`: 대국 진행, 프로세스 격리, 규칙 검사
 
 ## 결과 (seed 2026, 20판)
