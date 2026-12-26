@@ -28,6 +28,8 @@ HERE = Path(__file__).resolve().parent
 OUT = HERE / "entries" / "generated"
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
 TIMEOUT = 1800
+# Gemini의 기본 한도(65,536)는 생각까지 포함해 코드가 잘릴 수 있다. Claude Code의 한도와 맞춘다.
+GEMINI_MAX_TOKENS = 128_000
 
 CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 GEMINI_EFFORTS = ["low", "medium", "high", "xhigh"]
@@ -80,6 +82,7 @@ def ask_gemini(model: str, effort: str, prompt: str) -> tuple[str, dict]:
     body = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
+        "max_tokens": GEMINI_MAX_TOKENS,
         "stream": True,
         "stream_options": {"include_usage": True},
         # 오래 생각하는 동안 연결이 유휴 상태로 끊기지 않도록 사고 요약도 받는다.
@@ -112,7 +115,7 @@ def ask_gemini(model: str, effort: str, prompt: str) -> tuple[str, dict]:
         raise GenerationError(f"Gemini API 오류 {exc.code}: {detail}") from None
     except OSError as exc:
         raise GenerationError(f"Gemini 연결 오류: {exc}") from None
-    return re.sub(r"<thought>.*?</thought>", "", "".join(parts), flags=re.S), meta
+    return re.sub(r"\A\s*</thought>|<thought>.*?</thought>", "", "".join(parts), flags=re.S), meta
 
 
 def generate(model: str, effort: str) -> Path:
@@ -128,6 +131,8 @@ def generate(model: str, effort: str) -> Path:
     target = entry_path(model, effort)
     # 원문을 먼저 남겨, 코드 추출에 실패해도 응답을 확인할 수 있게 한다.
     target.with_suffix(".md").write_text(text, encoding="utf-8")
+    if meta["finish_reason"] in ("length", "max_tokens"):
+        raise GenerationError("출력 한도에 걸려 코드가 중간에 잘렸습니다. 다시 시도하거나 노력을 낮추세요.")
     blocks = re.findall(r"```(?:python|py)?[ \t]*\r?\n(.*?)```", text, re.S)
     if not blocks:
         raise GenerationError(f"응답에 코드 블록이 없습니다 (종료 이유: {meta['finish_reason']}).")
