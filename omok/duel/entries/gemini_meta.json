@@ -1,0 +1,13 @@
+{
+  "requested_model": "gemini-4-neon",
+  "served_model": "gemini-4-neon",
+  "finish_reason": "stop",
+  "usage": {
+    "completion_tokens": 13233,
+    "prompt_tokens": 507,
+    "total_tokens": 65531
+  },
+  "seconds": 428.2,
+  "prompt_sha256": "4f051dba670268fcb66b38473c973996a0a586ecc933a928917f0a439d781544",
+  "code_sha256": "5cffb38e59b03748c8aa8278e279146bd405e621830589fb0820947b93d3c947"
+}

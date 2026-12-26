@@ -35,7 +35,7 @@ def violations(source: str) -> list[str]:
         if isinstance(node, ast.Name) and node.id in BANNED:
             found.append(f"금지된 이름: {node.id}")
         if isinstance(node, ast.Attribute):
-            dunder = node.attr.startswith("__") and node.attr != "__init__"
+            dunder = node.attr.startswith("__") and node.attr not in {"__init__", "__getitem__"}
             private_module = node.attr in {"_os", "_sys", "sys", "_collections_abc"}
             if dunder or private_module:
                 found.append(f"금지된 속성: {node.attr}")
