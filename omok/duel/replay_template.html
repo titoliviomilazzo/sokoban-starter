@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>오목 코드 대결: Claude vs Gemini</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 16px; background: #0f1117; color: #f1f5f9; font-family: system-ui, sans-serif; }
+  main { max-width: 600px; margin: 0 auto; }
+  h1 { font-size: 18px; margin: 0 0 12px; }
+  .score { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: center; text-align: center; margin-bottom: 14px; }
+  .score strong { display: block; font-size: 34px; }
+  .claude { color: #f0a079; } .gemini { color: #7fb2ff; } .muted { color: #a3aebf; font-size: 13px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 10px 0; }
+  select, button { font: inherit; font-size: 14px; min-height: 40px; padding: 6px 12px; color: #f1f5f9; background: #262a34; border: 1px solid #475569; border-radius: 8px; }
+  select { width: 100%; } button { cursor: pointer; } button:disabled { opacity: .4; cursor: default; }
+  svg { display: block; width: 100%; background: #d8a262; border-radius: 8px; }
+  input[type=range] { width: 100%; accent-color: #f0a079; }
+</style>
+</head>
+<body>
+<main>
+  <h1>오목 코드 대결</h1>
+  <div class="score">
+    <div class="claude"><span id="claude-label"></span><strong id="claude"></strong></div>
+    <div class="muted" id="draws"></div>
+    <div class="gemini"><span id="gemini-label"></span><strong id="gemini"></strong></div>
+  </div>
+  <select id="game" aria-label="대국 선택"></select>
+  <div class="row" id="players"></div>
+  <svg id="board" viewBox="0 0 440 440" role="img" aria-label="오목판"></svg>
+  <input type="range" id="step" min="0" aria-label="수순">
+  <div class="row">
+    <button id="prev">이전</button><button id="play">재생</button><button id="next">다음</button>
+    <span class="muted" id="status" aria-live="polite"></span>
+  </div>
+</main>
+<script>
+const DATA = __DATA__;
+const $ = id => document.getElementById(id);
+const label = key => key ? DATA.summary[key].label : "무승부";
+const N = DATA.board_size, pos = i => 20 + i * 400 / (N - 1);
+let game, step, timer = null;
+
+for (const k of ["claude", "gemini"]) $(k + "-label").textContent = label(k);
+$("claude").textContent = DATA.summary.claude.wins;
+$("gemini").textContent = DATA.summary.gemini.wins;
+$("draws").textContent = `무승부 ${DATA.summary.draws} / 총 ${DATA.games.length}판`;
+DATA.games.forEach((g, i) => $("game").add(new Option(
+  `${i + 1}국: 흑 ${label(g.black)}, ${g.winner ? label(g.winner) + " 승" : "무승부"}`, i)));
+
+function stop() { clearInterval(timer); timer = null; $("play").textContent = "재생"; }
+function draw() {
+  let s = "";
+  for (let i = 0; i < N; i++) s += `<path d="M20 ${pos(i)}H420M${pos(i)} 20V420" stroke="#4a3319"/>`;
+  game.moves.slice(0, step).forEach((m, i) => {
+    const black = m.stone === 1, last = i === step - 1;
+    s += `<circle cx="${pos(m.c)}" cy="${pos(m.r)}" r="17" fill="${black ? "#1b1f27" : "#f8fafc"}" stroke="${last ? "#dc2626" : "#4a3319"}" stroke-width="${last ? 3 : 1}"/>` +
+      `<text x="${pos(m.c)}" y="${pos(m.r) + 4}" text-anchor="middle" font-size="12" fill="${black ? "#f8fafc" : "#1b1f27"}">${i + 1}</text>`;
+  });
+  const end = step === game.moves.length, l = game.win_line;
+  if (end && l.length) s += `<line x1="${pos(l[0][1])}" y1="${pos(l[0][0])}" x2="${pos(l[4][1])}" y2="${pos(l[4][0])}" stroke="#dc2626" stroke-width="5" stroke-linecap="round"/>`;
+  $("board").innerHTML = s;
+  $("step").value = step; $("prev").disabled = step === 0; $("next").disabled = end;
+  const m = game.moves[step - 1];
+  $("status").textContent = `${step} / ${game.moves.length}수` +
+    (end ? ` · ${game.winner ? label(game.winner) + " 승 (" + game.reason + ")" : "무승부"}` : m ? (m.opening ? " · 시작 배치" : ` · ${m.seconds}초`) : "");
+}
+function go(n) { step = Math.max(0, Math.min(game.moves.length, n)); draw(); }
+function select(i) {
+  stop(); game = DATA.games[i]; $("step").max = game.moves.length;
+  $("players").innerHTML = `<span class="${game.black}">● 흑 ${label(game.black)}</span><span class="${game.white}">○ 백 ${label(game.white)}</span>`;
+  go(2);
+}
+$("game").onchange = e => select(+e.target.value);
+$("step").oninput = e => { stop(); go(+e.target.value); };
+$("prev").onclick = () => { stop(); go(step - 1); };
+$("next").onclick = () => { stop(); go(step + 1); };
+$("play").onclick = () => {
+  if (timer) return stop();
+  if (step === game.moves.length) go(2);
+  $("play").textContent = "일시정지";
+  timer = setInterval(() => { go(step + 1); if (step === game.moves.length) stop(); }, 450);
+};
+select(0);
+</script>
+</body>
+</html>
