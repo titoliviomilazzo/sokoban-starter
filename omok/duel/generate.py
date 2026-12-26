@@ -79,10 +79,12 @@ def ask_claude(model: str, effort: str, prompt: str) -> tuple[str, dict]:
 def ask_gemini(model: str, effort: str, prompt: str) -> tuple[str, dict]:
     body = {
         "model": model,
-        "reasoning_effort": effort,
         "messages": [{"role": "user", "content": prompt}],
         "stream": True,
         "stream_options": {"include_usage": True},
+        # 오래 생각하는 동안 연결이 유휴 상태로 끊기지 않도록 사고 요약도 받는다.
+        # reasoning_effort와 함께 쓸 수 없어 노력은 thinking_level로 지정한다.
+        "extra_body": {"google": {"thinking_config": {"include_thoughts": True, "thinking_level": effort}}},
     }
     headers = {"Content-Type": "application/json"}
     if os.environ.get("GEMINI_API_KEY"):
