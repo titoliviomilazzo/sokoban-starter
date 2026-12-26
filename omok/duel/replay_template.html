@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>오목 코드 대결: Claude Opus vs Gemini Neon</title>
+<title>오목 코드 대결: Claude vs Gemini</title>
 <style>
   * { box-sizing: border-box; }
   body { margin: 0; padding: 20px 16px; background: #0f1117; color: #f1f5f9; font-family: system-ui, sans-serif; }
@@ -23,9 +23,9 @@
 <main>
   <h1>오목 코드 대결</h1>
   <div class="score">
-    <div class="claude">Claude Opus<strong id="claude"></strong></div>
+    <div class="claude"><span id="claude-label"></span><strong id="claude"></strong></div>
     <div class="muted" id="draws"></div>
-    <div class="gemini">Gemini Neon<strong id="gemini"></strong></div>
+    <div class="gemini"><span id="gemini-label"></span><strong id="gemini"></strong></div>
   </div>
   <select id="game" aria-label="대국 선택"></select>
   <div class="row" id="players"></div>
@@ -43,6 +43,7 @@ const label = key => key ? DATA.summary[key].label : "무승부";
 const N = DATA.board_size, pos = i => 20 + i * 400 / (N - 1);
 let game, step, timer = null;
 
+for (const k of ["claude", "gemini"]) $(k + "-label").textContent = label(k);
 $("claude").textContent = DATA.summary.claude.wins;
 $("gemini").textContent = DATA.summary.gemini.wins;
 $("draws").textContent = `무승부 ${DATA.summary.draws} / 총 ${DATA.games.length}판`;

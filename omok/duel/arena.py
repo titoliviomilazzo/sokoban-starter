@@ -1,9 +1,10 @@
 """Claude와 Gemini가 작성한 오목 AI를 대국시킵니다.
 
     python arena.py                     # 시작 배치 10개 x 흑백 교대 = 20판
+    python arena.py --duel high         # Opus high 대 Neon high
     python arena.py --openings 5 --no-visual
 
-결과는 results/result.json, 리플레이는 results/replay.html에 저장됩니다.
+결과(result.json)와 리플레이(replay.html)는 results/에, high 대결은 results/high/에 저장됩니다.
 """
 
 from __future__ import annotations
@@ -32,6 +33,12 @@ ENTRIES = {
     "claude": ("Claude Opus", HERE / "entries" / "claude_ai.py"),
     "gemini": ("Gemini Neon", HERE / "entries" / "gemini_ai.py"),
 }
+HIGH = {
+    "claude": ("Claude Opus 5.6 · high", HERE / "entries" / "high" / "claude-opus-5-6__high.py"),
+    "gemini": ("Gemini 4 Neon · high", HERE / "entries" / "high" / "gemini-4-neon__high.py"),
+}
+# 이름: (출전 코드, 결과 폴더)
+DUELS = {"first": (ENTRIES, HERE / "results"), "high": (HIGH, HERE / "results" / "high")}
 MOVE_LIMIT = 1.5
 LOAD_LIMIT = 10.0
 
@@ -164,6 +171,7 @@ def summarize(games: list[dict], entries: dict = ENTRIES) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
+    parser.add_argument("--duel", choices=DUELS, default="first", help="출전 코드 묶음")
     parser.add_argument("--openings", type=int, default=10, help="시작 배치 수 (판 수는 2배)")
     parser.add_argument("--seed", type=int, default=2026)
     parser.add_argument("--jobs", type=int, default=1, help="동시 대국 수 (CPU 코어 수보다 작게)")
@@ -174,7 +182,8 @@ def main() -> None:
     if args.jobs < 1:
         parser.error("--jobs는 1 이상이어야 합니다.")
 
-    for label, path in ENTRIES.values():
+    entries, out = DUELS[args.duel]
+    for label, path in entries.values():
         if not path.exists():
             sys.exit(f"{label} 제출본이 없습니다: {path}")
         problems = violations(path.read_text(encoding="utf-8"))
@@ -186,16 +195,15 @@ def main() -> None:
                 for black, white in (("claude", "gemini"), ("gemini", "claude"))]
     games = []
     with ThreadPoolExecutor(args.jobs) as pool:
-        for game in pool.map(lambda job: play_game(*job), schedule):
+        for game in pool.map(lambda job: play_game(*job, entries), schedule):
             games.append(game)
-            winner = ENTRIES[game["winner"]][0] if game["winner"] else "무승부"
-            print(f"{len(games):>3}국 | 흑 {ENTRIES[game['black']][0]} vs 백 {ENTRIES[game['white']][0]} | "
+            winner = entries[game["winner"]][0] if game["winner"] else "무승부"
+            print(f"{len(games):>3}국 | 흑 {entries[game['black']][0]} vs 백 {entries[game['white']][0]} | "
                   f"{winner} | {game['reason']} | {len(game['moves'])}수", flush=True)
 
-    summary = summarize(games)
+    summary = summarize(games, entries)
     data = {"seed": args.seed, "board_size": bots.BOARD_SIZE, "summary": summary, "games": games}
-    out = HERE / "results"
-    out.mkdir(exist_ok=True)
+    out.mkdir(parents=True, exist_ok=True)
     text = json.dumps(data, ensure_ascii=False)
     (out / "result.json").write_text(text + "\n", encoding="utf-8")
     template = (HERE / "replay_template.html").read_text(encoding="utf-8")
@@ -203,7 +211,7 @@ def main() -> None:
     replay.write_text(template.replace("__DATA__", text.replace("<", "\\u003c")), encoding="utf-8")
 
     print("-" * 60)
-    for key in ENTRIES:
+    for key in entries:
         s = summary[key]
         print(f"{s['label']}: {s['wins']}승 (흑 {s['wins_black']}, 백 {s['wins_white']}) | "
               f"실격 {s['forfeits']} | 평균 {s['avg_seconds']}초, 최대 {s['max_seconds']}초")
